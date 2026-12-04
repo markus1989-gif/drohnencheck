@@ -10,10 +10,10 @@
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, sans-serif; }
   body { background: #121212; color: #fff; display: flex; flex-direction: column; height: 100dvh; overflow: hidden; }
-  header { background: #1e1e1e; padding: 12px 16px; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #333; }
-  header h1 { font-size: 17px; font-weight: 700; }
+  header { background: #1e1e1e; padding: 10px 14px; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #333; }
+  header h1 { font-size: 16px; font-weight: 700; }
   button { background: #2c2c2c; color: #4fd1c5; border: none; padding: 6px 12px; border-radius: 8px; font-weight: 600; cursor: pointer; }
-  #status { padding: 12px; text-align: center; font-weight: 700; font-size: 15px; color: #111; background: #555; }
+  #status { padding: 11px; text-align: center; font-weight: 700; font-size: 15px; color: #111; background: #555; }
   .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; padding: 10px 8px; background: #1a1a1a; border-bottom: 1px solid #333; text-align: center; }
   .tile span { display: block; font-size: 10px; color: #aaa; margin-top: 2px; }
   .tile strong { font-size: 13px; color: #fff; }
@@ -25,7 +25,7 @@
 <body>
 <header>
   <h1>🚁 DrohnenCheck DE</h1>
-  <button onclick="initApp()">↻ Aktualisieren</button>
+  <button onclick="initApp()">📍 GPS / Neu</button>
 </header>
 <div id="status">Ermittle Standort & Flugdaten...</div>
 <div class="grid">
@@ -35,7 +35,7 @@
   <div class="tile"><strong id="temp">--</strong><span>Temp/Regen</span></div>
 </div>
 <div id="map"></div>
-<footer id="info">Lade Luftraumdaten... | Keine Rechtsberatung. Vor Start Luftraum prüfen.</footer>
+<footer id="info">Tippe auf die Karte, um einen Startpunkt zu wählen | Keine Rechtsberatung.</footer>
 
 <script>
 const H = 'https://';
@@ -53,46 +53,37 @@ document.body.appendChild(scr);
 
 let map, marker, zoneLayer;
 
-function setupMap(lat, lon, isExact) {
+function setupMap(lat, lon, label) {
   if (!map) {
-    map = L.map('map').setView([lat, lon], 14);
+    map = L.map('map').setView([lat, lon], 13);
     L.tileLayer(H + '{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
       attribution: '© OSM | dipul'
     }).addTo(map);
     zoneLayer = L.layerGroup().addTo(map);
+
+    map.on('click', e => {
+      loadData(e.latlng.lat, e.latlng.lng, 'Gewählter Startpunkt');
+    });
   } else {
-    map.setView([lat, lon], 14);
+    map.setView([lat, lon], 13);
   }
   if (marker) map.removeLayer(marker);
-  const label = isExact ? 'Dein exakter GPS-Standort' : 'Standard-Standort (GPS nicht freigegeben)';
-  marker = L.circleMarker([lat, lon], { radius: 9, color: '#00e5ff', fillColor: '#00e5ff', fillOpacity: 0.9 }).addTo(map).bindPopup(label).openPopup();
+  marker = L.circleMarker([lat, lon], { radius: 9, color: '#00e5ff', fillColor: '#00e5ff', fillOpacity: 0.9 })
+    .addTo(map)
+    .bindPopup(label + '<br><small>(Tippe beliebig auf die Karte zum Versetzen)</small>')
+    .openPopup();
 }
 
-async function fetchJsonSmart(url) {
-  const attempts = [
-    url,
-    H + 'corsproxy.io/?' + encodeURIComponent(url),
-    H + '://codetabs.com' + encodeURIComponent(url)
-  ];
-  for (const u of attempts) {
-    try {
-      const res = await fetch(u);
-      if (res.ok) return await res.json();
-    } catch (e) {}
-  }
-  throw new Error('Abruf fehlgeschlagen');
-}
-
-async function loadData(lat, lon, isExact) {
-  setupMap(lat, lon, isExact);
+async function loadData(lat, lon, label) {
+  setupMap(lat, lon, label);
   const statusEl = document.getElementById('status');
   statusEl.textContent = 'Lade Wetter, Kp-Index & Zonen...';
   statusEl.style.background = '#888';
 
   let kp = 0;
   try {
-    const kpUrl = H + 'services.swpc.noaa.gov/products/noaa-planetary-k-index.json';
-    const kpJson = await fetchJsonSmart(kpUrl);
+    const kpRes = await fetch(H + 'services.swpc.noaa.gov/products/noaa-planetary-k-index.json');
+    const kpJson = await kpRes.json();
     kp = parseFloat(kpJson[kpJson.length - 1][1]) || 0;
     const kpEl = document.getElementById('kp');
     kpEl.textContent = kp.toFixed(1);
@@ -102,17 +93,18 @@ async function loadData(lat, lon, isExact) {
   }
 
   try {
-    const wUrl = H + '://open-meteo.com' + lat + '&longitude=' + lon + '&hourly=temperature_2m,precipitation,wind_speed_10m,wind_speed_80m,wind_speed_120m,wind_gusts_10m&models=icon_d2&forecast_days=1&timezone=Europe%2FBerlin';
+    const wUrl = H + '://open-meteo.com' + lat.toFixed(4) + '&longitude=' + lon.toFixed(4) + '&current=temperature_2m,precipitation,wind_speed_10m,wind_gusts_10m&hourly=wind_speed_80m,wind_speed_120m&forecast_days=1';
     const wRes = await fetch(wUrl);
     const wJson = await wRes.json();
 
+    const cur = wJson.current;
     const h = new Date().getHours();
-    const w10 = Math.round(wJson.hourly.wind_speed_10m[h]);
-    const w80 = Math.round(wJson.hourly.wind_speed_80m[h]);
-    const w120 = Math.round(wJson.hourly.wind_speed_120m[h]);
-    const gust = Math.round(wJson.hourly.wind_gusts_10m[h]);
-    const temp = Math.round(wJson.hourly.temperature_2m[h]);
-    const rain = wJson.hourly.precipitation[h];
+    const w10 = Math.round(cur.wind_speed_10m);
+    const gust = Math.round(cur.wind_gusts_10m);
+    const temp = Math.round(cur.temperature_2m);
+    const rain = cur.precipitation;
+    const w80 = wJson.hourly && wJson.hourly.wind_speed_80m ? Math.round(wJson.hourly.wind_speed_80m[h]) : Math.round(w10 * 1.35);
+    const w120 = wJson.hourly && wJson.hourly.wind_speed_120m ? Math.round(wJson.hourly.wind_speed_120m[h]) : Math.round(w10 * 1.5);
 
     document.getElementById('w10').textContent = w10 + ' / ' + w80 + ' km/h';
     document.getElementById('gust').textContent = gust + ' / ' + w120 + ' km/h';
@@ -129,16 +121,18 @@ async function loadData(lat, lon, isExact) {
       statusEl.style.background = '#69f0ae';
     }
   } catch (e) {
-    statusEl.textContent = 'Wetterdaten momentan nicht erreichbar';
+    statusEl.textContent = 'Wetter-API Fehler: ' + e.message;
     statusEl.style.background = '#ff5252';
   }
 
   try {
     const d = 0.08;
-    const bbox = (lon - d) + ',' + (lat - d) + ',' + (lon + d) + ',' + (lat + d) + ',EPSG:4326';
+    const bbox = (lon - d).toFixed(4) + ',' + (lat - d).toFixed(4) + ',' + (lon + d).toFixed(4) + ',' + (lat + d).toFixed(4) + ',EPSG:4326';
     const layers = 'dipul:flughaefen,dipul:kontrollzonen,dipul:naturschutzgebiete,dipul:krankenhaeuser,dipul:bundesfernstrassen,dipul:bahnanlagen';
     const dipulUrl = H + 'uas-betrieb.de/geoserver/dipul/ows?service=WFS&version=2.0.0&request=GetFeature&typeNames=' + layers + '&outputFormat=application/json&srsName=EPSG:4326&bbox=' + bbox;
-    const geo = await fetchJsonSmart(dipulUrl);
+    const proxyUrl = H + '://codetabs.com' + encodeURIComponent(dipulUrl);
+    const zRes = await fetch(proxyUrl);
+    const geo = await zRes.json();
 
     zoneLayer.clearLayers();
     L.geoJSON(geo, {
@@ -150,23 +144,21 @@ async function loadData(lat, lon, isExact) {
     }).addTo(zoneLayer);
 
     const count = geo.features ? geo.features.length : 0;
-    document.getElementById('info').textContent = count + ' dipul-Geozonen im Umkreis geladen (antippen für Details) | Keine Rechtsberatung.';
+    document.getElementById('info').textContent = count + ' dipul-Geozonen geladen (Zone oder Karte antippen) | Keine Rechtsberatung.';
   } catch (e) {
-    document.getElementById('info').textContent = 'dipul-Geozonen-Server antwortet gerade nicht.';
+    document.getElementById('info').textContent = 'dipul-Zonen nicht verfügbar (Tippe auf Karte für Wetter-Check).';
   }
 }
 
 function initApp() {
-  const statusEl = document.getElementById('status');
-  statusEl.textContent = 'Suche exakten GPS-Standort...';
   if (navigator.geolocation) {
     navigator.geolocation.getCurrentPosition(
-      pos => loadData(pos.coords.latitude, pos.coords.longitude, true),
-      () => loadData(48.5667, 13.4319, false),
-      { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
+      pos => loadData(pos.coords.latitude, pos.coords.longitude, 'Exakter GPS-Standort'),
+      () => loadData(48.5667, 13.4319, 'Passau (Tippe auf Karte für deinen Ort)'),
+      { enableHighAccuracy: false, timeout: 8000, maximumAge: 60000 }
     );
   } else {
-    loadData(48.5667, 13.4319, false);
+    loadData(48.5667, 13.4319, 'Passau (Tippe auf Karte für deinen Ort)');
   }
 }
 </script>
