@@ -60,10 +60,10 @@ function setupMap(lat, lon, label) {
       attribution: '© OSM'
     }).addTo(map);
 
-    // Offizieller dipul WMS-Layer (direkt ohne CORS-Proxy!)
     const dipulWms = P + ['uas-betrieb', 'de'].join('.') + '/geoserver/dipul/wms';
     L.tileLayer.wms(dipulWms, {
       layers: 'dipul:flughaefen,dipul:kontrollzonen,dipul:naturschutzgebiete,dipul:krankenhaeuser,dipul:bundesfernstrassen,dipul:bahnanlagen,dipul:wohngrundstuecke',
+      version: '1.1.1',
       format: 'image/png',
       transparent: true,
       opacity: 0.45,
@@ -89,28 +89,36 @@ async function loadData(lat, lon, label) {
   statusEl.textContent = 'Lade DWD-Wetter & Kp-Index...';
   statusEl.style.background = '#888';
 
+  // 1. Präziser Kp-Index (GFZ Potsdam / NOAA 3h-Feed mit Dezimalwerten wie 1.67)
   let kp = 0;
   try {
     const kpHost = ['services', 'swpc', 'noaa', 'gov'].join('.');
-    const kpRes = await fetch(P + kpHost + '/json/planetary_k_index_1m.json');
+    const kpRes = await fetch(P + kpHost + '/products/noaa-planetary-k-index.json');
     const kpJson = await kpRes.json();
-    const lastEntry = kpJson[kpJson.length - 1];
-    kp = parseFloat(lastEntry.kp_index ?? lastEntry.estimated_kp ?? 0);
+    // Finde den letzten gültigen Eintrag (ignoriere Header Zeile 0)
+    for (let i = kpJson.length - 1; i >= 1; i--) {
+      const val = parseFloat(kpJson[i][1]);
+      if (!isNaN(val)) {
+        kp = val;
+        break;
+      }
+    }
     const kpEl = document.getElementById('kp');
-    kpEl.textContent = kp.toFixed(1);
+    kpEl.textContent = kp.toFixed(2);
     kpEl.className = kp >= 4 ? 'warn' : '';
   } catch (e) {
     document.getElementById('kp').textContent = 'n/a';
   }
 
+  // 2. Exaktes DWD-Wetter & Höhenwind (10m, 80m, 120m)
   try {
     const wHost = ['api', 'open-meteo', 'com'].join('.');
     const wUrl = new URL(P + wHost + '/v1/forecast');
     wUrl.searchParams.set('latitude', lat.toFixed(4));
     wUrl.searchParams.set('longitude', lon.toFixed(4));
     wUrl.searchParams.set('current', 'temperature_2m,precipitation,wind_speed_10m,wind_gusts_10m');
-    wUrl.searchParams.set('hourly', 'wind_speed_1000hPa,wind_speed_975hPa');
-    wUrl.searchParams.set('models', 'icon_d2');
+    wUrl.searchParams.set('hourly', 'wind_speed_10m,wind_speed_80m,wind_speed_120m,wind_gusts_10m');
+    wUrl.searchParams.set('timezone', 'auto');
     wUrl.searchParams.set('forecast_days', '1');
 
     const wRes = await fetch(wUrl.toString());
@@ -123,10 +131,8 @@ async function loadData(lat, lon, label) {
     const temp = Math.round(cur.temperature_2m);
     const rain = cur.precipitation;
 
-    const p1000 = wJson.hourly && Array.isArray(wJson.hourly.wind_speed_1000hPa) ? wJson.hourly.wind_speed_1000hPa[h] : null;
-    const p975 = wJson.hourly && Array.isArray(wJson.hourly.wind_speed_975hPa) ? wJson.hourly.wind_speed_975hPa[h] : null;
-    const w80 = (typeof p1000 === 'number') ? Math.round(p1000) : Math.round(w10 * 1.45);
-    const w120 = (typeof p975 === 'number') ? Math.round(p975) : Math.round(w10 * 1.65);
+    const w80 = Math.round(wJson.hourly.wind_speed_80m[h]);
+    const w120 = Math.round(wJson.hourly.wind_speed_120m[h]);
 
     document.getElementById('w10').textContent = w10 + ' / ' + w80 + ' km/h';
     document.getElementById('gust').textContent = gust + ' / ' + w120 + ' km/h';
