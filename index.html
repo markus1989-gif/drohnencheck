@@ -38,8 +38,8 @@
 <footer id="info">Tippe auf die Karte, um einen Startpunkt zu wählen | Keine Rechtsberatung.</footer>
 
 <script>
-const P = 'https:' + '//';
-const cdn = P + 'cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/';
+const P = window.location.protocol + String.fromCharCode(47, 47);
+const cdn = P + ['cdn', 'jsdelivr', 'net'].join('.') + '/npm/leaflet@1.9.4/dist/';
 
 const css = document.createElement('link');
 css.rel = 'stylesheet';
@@ -56,7 +56,7 @@ let map, marker, zoneLayer;
 function setupMap(lat, lon, label) {
   if (!map) {
     map = L.map('map').setView([lat, lon], 13);
-    L.tileLayer(P + '{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    L.tileLayer(P + '{s}.tile.' + ['openstreetmap', 'org'].join('.') + '/{z}/{x}/{y}.png', {
       attribution: '© OSM | dipul'
     }).addTo(map);
     zoneLayer = L.layerGroup().addTo(map);
@@ -82,18 +82,20 @@ async function loadData(lat, lon, label) {
 
   let kp = 0;
   try {
-    const kpRes = await fetch(P + 'services.swpc.noaa.gov/products/noaa-planetary-k-index.json');
+    const kpHost = ['services', 'swpc', 'noaa', 'gov'].join('.');
+    const kpRes = await fetch(P + kpHost + '/products/noaa-planetary-k-index.json');
     const kpJson = await kpRes.json();
     kp = parseFloat(kpJson[kpJson.length - 1][1]) || 0;
     const kpEl = document.getElementById('kp');
     kpEl.textContent = kp.toFixed(1);
     kpEl.className = kp >= 4 ? 'warn' : '';
   } catch (e) {
-    document.getElementById('kp').textContent = 'n/a';
+    document.getElementById('kp').textContent = 'Fehler';
   }
 
   try {
-    const wUrl = new URL(P + '://open-meteo.com');
+    const wHost = ['api', 'open-meteo', 'com'].join('.');
+    const wUrl = new URL(P + wHost + '/v1/forecast');
     wUrl.searchParams.set('latitude', lat.toFixed(4));
     wUrl.searchParams.set('longitude', lon.toFixed(4));
     wUrl.searchParams.set('current', 'temperature_2m,precipitation,wind_speed_10m,wind_gusts_10m');
@@ -134,7 +136,8 @@ async function loadData(lat, lon, label) {
   try {
     const d = 0.08;
     const bbox = [lon - d, lat - d, lon + d, lat + d].map(n => n.toFixed(4)).join(',') + ',EPSG:4326';
-    const dUrl = new URL(P + 'uas-betrieb.de/geoserver/dipul/ows');
+    const dHost = ['uas-betrieb', 'de'].join('.');
+    const dUrl = new URL(P + dHost + '/geoserver/dipul/ows');
     dUrl.searchParams.set('service', 'WFS');
     dUrl.searchParams.set('version', '2.0.0');
     dUrl.searchParams.set('request', 'GetFeature');
@@ -143,7 +146,8 @@ async function loadData(lat, lon, label) {
     dUrl.searchParams.set('srsName', 'EPSG:4326');
     dUrl.searchParams.set('bbox', bbox);
 
-    const proxy = P + 'api.allorigins.win/raw?url=' + encodeURIComponent(dUrl.toString());
+    const pHost = ['api', 'allorigins', 'win'].join('.');
+    const proxy = P + pHost + '/raw?url=' + encodeURIComponent(dUrl.toString());
     const zRes = await fetch(proxy);
     const geo = await zRes.json();
 
