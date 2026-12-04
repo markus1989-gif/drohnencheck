@@ -38,8 +38,8 @@
 <footer id="info">Tippe auf die Karte, um einen Startpunkt zu wählen | Keine Rechtsberatung.</footer>
 
 <script>
-const H = 'https://';
-const cdn = H + 'cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/';
+const P = 'https:' + '//';
+const cdn = P + 'cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/';
 
 const css = document.createElement('link');
 css.rel = 'stylesheet';
@@ -56,7 +56,7 @@ let map, marker, zoneLayer;
 function setupMap(lat, lon, label) {
   if (!map) {
     map = L.map('map').setView([lat, lon], 13);
-    L.tileLayer(H + '{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    L.tileLayer(P + '{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
       attribution: '© OSM | dipul'
     }).addTo(map);
     zoneLayer = L.layerGroup().addTo(map);
@@ -82,7 +82,7 @@ async function loadData(lat, lon, label) {
 
   let kp = 0;
   try {
-    const kpRes = await fetch(H + 'services.swpc.noaa.gov/products/noaa-planetary-k-index.json');
+    const kpRes = await fetch(P + 'services.swpc.noaa.gov/products/noaa-planetary-k-index.json');
     const kpJson = await kpRes.json();
     kp = parseFloat(kpJson[kpJson.length - 1][1]) || 0;
     const kpEl = document.getElementById('kp');
@@ -93,8 +93,14 @@ async function loadData(lat, lon, label) {
   }
 
   try {
-    const wUrl = H + '://open-meteo.com' + lat.toFixed(4) + '&longitude=' + lon.toFixed(4) + '&current=temperature_2m,precipitation,wind_speed_10m,wind_gusts_10m&hourly=wind_speed_80m,wind_speed_120m&forecast_days=1';
-    const wRes = await fetch(wUrl);
+    const wUrl = new URL(P + '://open-meteo.com');
+    wUrl.searchParams.set('latitude', lat.toFixed(4));
+    wUrl.searchParams.set('longitude', lon.toFixed(4));
+    wUrl.searchParams.set('current', 'temperature_2m,precipitation,wind_speed_10m,wind_gusts_10m');
+    wUrl.searchParams.set('hourly', 'wind_speed_80m,wind_speed_120m');
+    wUrl.searchParams.set('forecast_days', '1');
+
+    const wRes = await fetch(wUrl.toString());
     const wJson = await wRes.json();
 
     const cur = wJson.current;
@@ -127,11 +133,18 @@ async function loadData(lat, lon, label) {
 
   try {
     const d = 0.08;
-    const bbox = (lon - d).toFixed(4) + ',' + (lat - d).toFixed(4) + ',' + (lon + d).toFixed(4) + ',' + (lat + d).toFixed(4) + ',EPSG:4326';
-    const layers = 'dipul:flughaefen,dipul:kontrollzonen,dipul:naturschutzgebiete,dipul:krankenhaeuser,dipul:bundesfernstrassen,dipul:bahnanlagen';
-    const dipulUrl = H + 'uas-betrieb.de/geoserver/dipul/ows?service=WFS&version=2.0.0&request=GetFeature&typeNames=' + layers + '&outputFormat=application/json&srsName=EPSG:4326&bbox=' + bbox;
-    const proxyUrl = H + '://codetabs.com' + encodeURIComponent(dipulUrl);
-    const zRes = await fetch(proxyUrl);
+    const bbox = [lon - d, lat - d, lon + d, lat + d].map(n => n.toFixed(4)).join(',') + ',EPSG:4326';
+    const dUrl = new URL(P + 'uas-betrieb.de/geoserver/dipul/ows');
+    dUrl.searchParams.set('service', 'WFS');
+    dUrl.searchParams.set('version', '2.0.0');
+    dUrl.searchParams.set('request', 'GetFeature');
+    dUrl.searchParams.set('typeNames', 'dipul:flughaefen,dipul:kontrollzonen,dipul:naturschutzgebiete,dipul:krankenhaeuser,dipul:bundesfernstrassen,dipul:bahnanlagen');
+    dUrl.searchParams.set('outputFormat', 'application/json');
+    dUrl.searchParams.set('srsName', 'EPSG:4326');
+    dUrl.searchParams.set('bbox', bbox);
+
+    const proxy = P + 'api.allorigins.win/raw?url=' + encodeURIComponent(dUrl.toString());
+    const zRes = await fetch(proxy);
     const geo = await zRes.json();
 
     zoneLayer.clearLayers();
