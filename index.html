@@ -67,14 +67,19 @@ function setupMap(lat, lon) {
   marker = L.circleMarker([lat, lon], { radius: 8, color: '#00e5ff', fillColor: '#00e5ff', fillOpacity: 0.9 }).addTo(map).bindPopup('Dein Standort');
 }
 
-async function fetchWithFallback(url) {
-  try {
-    const res = await fetch(url);
-    if (res.ok) return await res.json();
-  } catch (e) {}
-  const proxy = H + 'api.allorigins.win/raw?url=' + encodeURIComponent(url);
-  const res2 = await fetch(proxy);
-  return await res2.json();
+async function fetchJsonSmart(url) {
+  const attempts = [
+    url,
+    H + 'corsproxy.io/?' + encodeURIComponent(url),
+    H + '://codetabs.com' + encodeURIComponent(url)
+  ];
+  for (const u of attempts) {
+    try {
+      const res = await fetch(u);
+      if (res.ok) return await res.json();
+    } catch (e) {}
+  }
+  throw new Error('Abruf fehlgeschlagen');
 }
 
 async function loadData(lat, lon) {
@@ -83,10 +88,22 @@ async function loadData(lat, lon) {
   statusEl.textContent = 'Lade Wetter, Kp-Index & Zonen...';
   statusEl.style.background = '#888';
 
+  let kp = 0;
   try {
-    const wUrl = H + '://open-meteo.com' + lat + '&longitude=' + lon + '&hourly=temperature_2m,precipitation,wind_speed_10m,wind_speed_80m,wind_speed_120m,wind_gusts_10m&forecast_days=1';
     const kpUrl = H + 'services.swpc.noaa.gov/products/noaa-planetary-k-index.json';
-    const [wJson, kpJson] = await Promise.all([fetch(wUrl).then(r => r.json()), fetchWithFallback(kpUrl)]);
+    const kpJson = await fetchJsonSmart(kpUrl);
+    kp = parseFloat(kpJson[kpJson.length - 1][1]) || 0;
+    const kpEl = document.getElementById('kp');
+    kpEl.textContent = kp.toFixed(1);
+    kpEl.className = kp >= 4 ? 'warn' : '';
+  } catch (e) {
+    document.getElementById('kp').textContent = 'n/a';
+  }
+
+  try {
+    const wUrl = H + '://open-meteo.com' + lat + '&longitude=' + lon + '&hourly=temperature_2m,precipitation,wind_speed_10m,wind_speed_80m,wind_speed_120m,wind_gusts_10m&models=icon_d2&forecast_days=1&timezone=Europe%2FBerlin';
+    const wRes = await fetch(wUrl);
+    const wJson = await wRes.json();
 
     const h = new Date().getHours();
     const w10 = Math.round(wJson.hourly.wind_speed_10m[h]);
@@ -95,13 +112,9 @@ async function loadData(lat, lon) {
     const gust = Math.round(wJson.hourly.wind_gusts_10m[h]);
     const temp = Math.round(wJson.hourly.temperature_2m[h]);
     const rain = wJson.hourly.precipitation[h];
-    const kp = parseFloat(kpJson[kpJson.length - 1][1]) || 0;
 
     document.getElementById('w10').textContent = w10 + ' / ' + w80 + ' km/h';
     document.getElementById('gust').textContent = gust + ' / ' + w120 + ' km/h';
-    const kpEl = document.getElementById('kp');
-    kpEl.textContent = kp.toFixed(1);
-    kpEl.className = kp >= 4 ? 'warn' : '';
     document.getElementById('temp').textContent = temp + '°C / ' + rain + 'mm';
 
     if (rain > 0.1 || gust > 38 || w80 > 35 || kp >= 5) {
@@ -115,7 +128,7 @@ async function loadData(lat, lon) {
       statusEl.style.background = '#69f0ae';
     }
   } catch (e) {
-    statusEl.textContent = 'Fehler beim Laden der Wetterdaten';
+    statusEl.textContent = 'Wetterdaten momentan nicht erreichbar';
     statusEl.style.background = '#ff5252';
   }
 
@@ -124,7 +137,7 @@ async function loadData(lat, lon) {
     const bbox = (lon - d) + ',' + (lat - d) + ',' + (lon + d) + ',' + (lat + d) + ',EPSG:4326';
     const layers = 'dipul:flughaefen,dipul:kontrollzonen,dipul:naturschutzgebiete,dipul:krankenhaeuser,dipul:bundesfernstrassen,dipul:bahnanlagen';
     const dipulUrl = H + 'uas-betrieb.de/geoserver/dipul/ows?service=WFS&version=2.0.0&request=GetFeature&typeNames=' + layers + '&outputFormat=application/json&srsName=EPSG:4326&bbox=' + bbox;
-    const geo = await fetchWithFallback(dipulUrl);
+    const geo = await fetchJsonSmart(dipulUrl);
 
     zoneLayer.clearLayers();
     L.geoJSON(geo, {
@@ -138,7 +151,7 @@ async function loadData(lat, lon) {
     const count = geo.features ? geo.features.length : 0;
     document.getElementById('info').textContent = count + ' dipul-Geozonen im Umkreis geladen (antippen für Details) | Keine Rechtsberatung.';
   } catch (e) {
-    document.getElementById('info').textContent = 'Geozonen konnten nicht geladen werden.';
+    document.getElementById('info').textContent = 'dipul-Geozonen-Server antwortet gerade nicht.';
   }
 }
 
