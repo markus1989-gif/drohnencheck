@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="DrohnenCheck">
+<title>DrohnenCheck DE</title>
+<link rel="stylesheet" href="https://jsdelivr.net"/>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, sans-serif; }
+  body { background: #121212; color: #fff; display: flex; flex-direction: column; height: 100dvh; overflow: hidden; }
+  header { background: #1e1e1e; padding: 12px 16px; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #333; }
+  header h1 { font-size: 17px; font-weight: 700; }
+  button { background: #2c2c2c; color: #4fd1c5; border: none; padding: 6px 12px; border-radius: 8px; font-weight: 600; cursor: pointer; }
+  #status { padding: 12px; text-align: center; font-weight: 700; font-size: 15px; color: #111; background: #555; }
+  .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; padding: 10px 8px; background: #1a1a1a; border-bottom: 1px solid #333; text-align: center; }
+  .tile span { display: block; font-size: 10px; color: #aaa; margin-top: 2px; }
+  .tile strong { font-size: 13px; color: #fff; }
+  .warn { color: #ff9800 !important; }
+  #map { flex: 1; width: 100%; z-index: 1; }
+  footer { background: #181818; padding: 6px 10px; font-size: 10px; color: #999; text-align: center; border-top: 1px solid #333; }
+</style>
+</head>
+<body>
+<header>
+  <h1>🚁 DrohnenCheck DE</h1>
+  <button onclick="initApp()">↻ Aktualisieren</button>
+</header>
+<div id="status">Ermittle Standort & Flugdaten...</div>
+<div class="grid">
+  <div class="tile"><strong id="w10">--</strong><span>Wind 10m/80m</span></div>
+  <div class="tile"><strong id="gust">--</strong><span>Böen/120m</span></div>
+  <div class="tile"><strong id="kp">--</strong><span>Kp-Index</span></div>
+  <div class="tile"><strong id="temp">--</strong><span>Temp/Regen</span></div>
+</div>
+<div id="map"></div>
+<footer id="info">Lade Luftraumdaten... | Keine Rechtsberatung. Vor Start Luftraum prüfen.</footer>
+
+<script src="https://jsdelivr.net"></script>
+<script>
+let map, marker, zoneLayer;
+
+function setupMap(lat, lon) {
+  if (!map) {
+    map = L.map('map').setView([lat, lon], 13);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      attribution: '© OSM | dipul'
+    }).addTo(map);
+    zoneLayer = L.layerGroup().addTo(map);
+  } else {
+    map.setView([lat, lon], 13);
+  }
+  if (marker) map.removeLayer(marker);
+  marker = L.circleMarker([lat, lon], { radius: 8, color: '#00e5ff', fillColor: '#00e5ff', fillOpacity: 0.9 }).addTo(map).bindPopup('Dein Standort');
+}
+
+async function fetchWithFallback(url) {
+  try {
+    const res = await fetch(url);
+    if (res.ok) return await res.json();
+  } catch (e) {}
+  const proxy = 'https://allorigins.win' + encodeURIComponent(url);
+  const res2 = await fetch(proxy);
+  return await res2.json();
+}
+
+async function loadData(lat, lon) {
+  setupMap(lat, lon);
+  const statusEl = document.getElementById('status');
+  statusEl.textContent = 'Lade Wetter, Kp-Index & Zonen...';
+  statusEl.style.background = '#888';
+
+  try {
+    const wUrl = `https://open-meteo.com{lat}&longitude=${lon}&hourly=temperature_2m,precipitation,wind_speed_10m,wind_speed_80m,wind_speed_120m,wind_gusts_10m&forecast_days=1`;
+    const kpUrl = 'https://noaa.gov';
+    const [wJson, kpJson] = await Promise.all([fetch(wUrl).then(r => r.json()), fetchWithFallback(kpUrl)]);
+
+    const h = new Date().getHours();
+    const w10 = Math.round(wJson.hourly.wind_speed_10m[h]);
+    const w80 = Math.round(wJson.hourly.wind_speed_80m[h]);
+    const w120 = Math.round(wJson.hourly.wind_speed_120m[h]);
+    const gust = Math.round(wJson.hourly.wind_gusts_10m[h]);
+    const temp = Math.round(wJson.hourly.temperature_2m[h]);
+    const rain = wJson.hourly.precipitation[h];
+    const kp = parseFloat(kpJson[kpJson.length - 1][1]) || 0;
+
+    document.getElementById('w10').textContent = `${w10} / ${w80} km/h`;
+    document.getElementById('gust').textContent = `${gust} / ${w120} km/h`;
+    const kpEl = document.getElementById('kp');
+    kpEl.textContent = kp.toFixed(1);
+    kpEl.className = kp >= 4 ? 'warn' : '';
+    document.getElementById('temp').textContent = `${temp}°C / ${rain}mm`;
+
+    if (rain > 0.1 || gust > 38 || w80 > 35 || kp >= 5) {
+      statusEl.textContent = 'NICHT FLIEGEN (Kritisch)';
+      statusEl.style.background = '#ff5252';
+    } else if (gust > 28 || w80 > 25 || kp >= 4) {
+      statusEl.textContent = 'VORSICHT (Grenzbereich)';
+      statusEl.style.background = '#ffb74d';
+    } else {
+      statusEl.textContent = 'FLUGFREIGABE (Gute Bedingungen)';
+      statusEl.style.background = '#69f0ae';
+    }
+  } catch (e) {
+    statusEl.textContent = 'Fehler beim Laden der Wetterdaten';
+    statusEl.style.background = '#ff5252';
+  }
+
+  try {
+    const d = 0.08;
+    const bbox = `${lon - d},${lat - d},${lon + d},${lat + d},EPSG:4326`;
+    const layers = 'dipul:flughaefen,dipul:kontrollzonen,dipul:naturschutzgebiete,dipul:krankenhaeuser,dipul:bundesfernstrassen,dipul:bahnanlagen';
+    const dipulUrl = `https://uas-betrieb.de{layers}&outputFormat=application/json&srsName=EPSG:4326&bbox=${bbox}`;
+    const geo = await fetchWithFallback(dipulUrl);
+
+    zoneLayer.clearLayers();
+    L.geoJSON(geo, {
+      style: { color: '#ff1744', weight: 1.5, fillOpacity: 0.28 },
+      onEachFeature: (f, layer) => {
+        const name = (f.properties && (f.properties.name || f.properties.type_code)) || f.id || 'Geozone';
+        layer.bindPopup(`<b>Flugbeschränkung:</b><br>${name}`);
+      }
+    }).addTo(zoneLayer);
+
+    const count = geo.features ? geo.features.length : 0;
+    document.getElementById('info').textContent = `${count} dipul-Geozonen im Umkreis geladen (antippen für Details) | Keine Rechtsberatung.`;
+  } catch (e) {
+    document.getElementById('info').textContent = 'Geozonen konnten nicht geladen werden.';
+  }
+}
+
+function initApp() {
+  if (navigator.geolocation) {
+    navigator.geolocation.getCurrentPosition(
+      pos => loadData(pos.coords.latitude, pos.coords.longitude),
+      () => loadData(48.5667, 13.4319),
+      { timeout: 6000 }
+    );
+  } else {
+    loadData(48.5667, 13.4319);
+  }
+}
+
+initApp();
+</script>
+</body>
+</html>
