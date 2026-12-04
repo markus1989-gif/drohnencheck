@@ -53,18 +53,19 @@ document.body.appendChild(scr);
 
 let map, marker, zoneLayer;
 
-function setupMap(lat, lon) {
+function setupMap(lat, lon, isExact) {
   if (!map) {
-    map = L.map('map').setView([lat, lon], 13);
+    map = L.map('map').setView([lat, lon], 14);
     L.tileLayer(H + '{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
       attribution: '© OSM | dipul'
     }).addTo(map);
     zoneLayer = L.layerGroup().addTo(map);
   } else {
-    map.setView([lat, lon], 13);
+    map.setView([lat, lon], 14);
   }
   if (marker) map.removeLayer(marker);
-  marker = L.circleMarker([lat, lon], { radius: 8, color: '#00e5ff', fillColor: '#00e5ff', fillOpacity: 0.9 }).addTo(map).bindPopup('Dein Standort');
+  const label = isExact ? 'Dein exakter GPS-Standort' : 'Standard-Standort (GPS nicht freigegeben)';
+  marker = L.circleMarker([lat, lon], { radius: 9, color: '#00e5ff', fillColor: '#00e5ff', fillOpacity: 0.9 }).addTo(map).bindPopup(label).openPopup();
 }
 
 async function fetchJsonSmart(url) {
@@ -82,8 +83,8 @@ async function fetchJsonSmart(url) {
   throw new Error('Abruf fehlgeschlagen');
 }
 
-async function loadData(lat, lon) {
-  setupMap(lat, lon);
+async function loadData(lat, lon, isExact) {
+  setupMap(lat, lon, isExact);
   const statusEl = document.getElementById('status');
   statusEl.textContent = 'Lade Wetter, Kp-Index & Zonen...';
   statusEl.style.background = '#888';
@@ -156,14 +157,16 @@ async function loadData(lat, lon) {
 }
 
 function initApp() {
+  const statusEl = document.getElementById('status');
+  statusEl.textContent = 'Suche exakten GPS-Standort...';
   if (navigator.geolocation) {
     navigator.geolocation.getCurrentPosition(
-      pos => loadData(pos.coords.latitude, pos.coords.longitude),
-      () => loadData(48.5667, 13.4319),
-      { timeout: 6000 }
+      pos => loadData(pos.coords.latitude, pos.coords.longitude, true),
+      () => loadData(48.5667, 13.4319, false),
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
     );
   } else {
-    loadData(48.5667, 13.4319);
+    loadData(48.5667, 13.4319, false);
   }
 }
 </script>
