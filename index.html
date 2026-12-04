@@ -14,9 +14,9 @@
   header h1 { font-size: 16px; font-weight: 700; }
   button { background: #2c2c2c; color: #4fd1c5; border: none; padding: 6px 12px; border-radius: 8px; font-weight: 600; cursor: pointer; }
   #status { padding: 11px; text-align: center; font-weight: 700; font-size: 15px; color: #111; background: #555; }
-  .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; padding: 10px 8px; background: #1a1a1a; border-bottom: 1px solid #333; text-align: center; }
+  .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; padding: 10px 6px; background: #1a1a1a; border-bottom: 1px solid #333; text-align: center; }
   .tile span { display: block; font-size: 10px; color: #aaa; margin-top: 2px; }
-  .tile strong { font-size: 13px; color: #fff; }
+  .tile strong { font-size: 12px; color: #fff; }
   .warn { color: #ff9800 !important; }
   #map { flex: 1; width: 100%; z-index: 1; }
   footer { background: #181818; padding: 6px 10px; font-size: 10px; color: #999; text-align: center; border-top: 1px solid #333; }
@@ -77,29 +77,31 @@ function setupMap(lat, lon, label) {
 async function loadData(lat, lon, label) {
   setupMap(lat, lon, label);
   const statusEl = document.getElementById('status');
-  statusEl.textContent = 'Lade Wetter, Kp-Index & Zonen...';
+  statusEl.textContent = 'Lade DWD-Wetter, Kp-Index & Zonen...';
   statusEl.style.background = '#888';
 
   let kp = 0;
   try {
     const kpHost = ['services', 'swpc', 'noaa', 'gov'].join('.');
-    const kpRes = await fetch(P + kpHost + '/products/noaa-planetary-k-index.json');
+    const kpRes = await fetch(P + kpHost + '/json/planetary_k_index_1m.json');
     const kpJson = await kpRes.json();
-    kp = parseFloat(kpJson[kpJson.length - 1][1]) || 0;
+    const lastEntry = kpJson[kpJson.length - 1];
+    kp = parseFloat(lastEntry.kp_index ?? lastEntry.estimated_kp ?? 0);
     const kpEl = document.getElementById('kp');
     kpEl.textContent = kp.toFixed(1);
     kpEl.className = kp >= 4 ? 'warn' : '';
   } catch (e) {
-    document.getElementById('kp').textContent = 'Fehler';
+    document.getElementById('kp').textContent = 'n/a';
   }
 
   try {
     const wHost = ['api', 'open-meteo', 'com'].join('.');
-    const wUrl = new URL(P + wHost + '/v1/forecast');
+    const wUrl = new URL(P + wHost + '/v1/dwd-icon');
     wUrl.searchParams.set('latitude', lat.toFixed(4));
     wUrl.searchParams.set('longitude', lon.toFixed(4));
     wUrl.searchParams.set('current', 'temperature_2m,precipitation,wind_speed_10m,wind_gusts_10m');
     wUrl.searchParams.set('hourly', 'wind_speed_80m,wind_speed_120m');
+    wUrl.searchParams.set('timezone', 'Europe/Berlin');
     wUrl.searchParams.set('forecast_days', '1');
 
     const wRes = await fetch(wUrl.toString());
@@ -111,8 +113,11 @@ async function loadData(lat, lon, label) {
     const gust = Math.round(cur.wind_gusts_10m);
     const temp = Math.round(cur.temperature_2m);
     const rain = cur.precipitation;
-    const w80 = wJson.hourly && wJson.hourly.wind_speed_80m ? Math.round(wJson.hourly.wind_speed_80m[h]) : Math.round(w10 * 1.35);
-    const w120 = wJson.hourly && wJson.hourly.wind_speed_120m ? Math.round(wJson.hourly.wind_speed_120m[h]) : Math.round(w10 * 1.5);
+
+    const raw80 = wJson.hourly && wJson.hourly.wind_speed_80m ? wJson.hourly.wind_speed_80m[h] : null;
+    const raw120 = wJson.hourly && wJson.hourly.wind_speed_120m ? wJson.hourly.wind_speed_120m[h] : null;
+    const w80 = raw80 !== null ? Math.round(raw80) : Math.round(w10 * 1.4);
+    const w120 = raw120 !== null ? Math.round(raw120) : Math.round(w10 * 1.6);
 
     document.getElementById('w10').textContent = w10 + ' / ' + w80 + ' km/h';
     document.getElementById('gust').textContent = gust + ' / ' + w120 + ' km/h';
@@ -134,7 +139,7 @@ async function loadData(lat, lon, label) {
   }
 
   try {
-    const d = 0.08;
+    const d = 0.045;
     const bbox = [lon - d, lat - d, lon + d, lat + d].map(n => n.toFixed(4)).join(',') + ',EPSG:4326';
     const dHost = ['uas-betrieb', 'de'].join('.');
     const dUrl = new URL(P + dHost + '/geoserver/dipul/ows');
@@ -146,8 +151,8 @@ async function loadData(lat, lon, label) {
     dUrl.searchParams.set('srsName', 'EPSG:4326');
     dUrl.searchParams.set('bbox', bbox);
 
-    const pHost = ['api', 'allorigins', 'win'].join('.');
-    const proxy = P + pHost + '/raw?url=' + encodeURIComponent(dUrl.toString());
+    const pHost = ['api', 'codetabs', 'com'].join('.');
+    const proxy = P + pHost + '/v1/proxy?quest=' + encodeURIComponent(dUrl.toString());
     const zRes = await fetch(proxy);
     const geo = await zRes.json();
 
