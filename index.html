@@ -7,7 +7,6 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="DrohnenCheck">
 <title>DrohnenCheck DE</title>
-<link rel="stylesheet" href="https://jsdelivr.net"/>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, sans-serif; }
   body { background: #121212; color: #fff; display: flex; flex-direction: column; height: 100dvh; overflow: hidden; }
@@ -38,14 +37,26 @@
 <div id="map"></div>
 <footer id="info">Lade Luftraumdaten... | Keine Rechtsberatung. Vor Start Luftraum prüfen.</footer>
 
-<script src="https://jsdelivr.net"></script>
 <script>
+const H = 'https://';
+const cdn = H + 'cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/';
+
+const css = document.createElement('link');
+css.rel = 'stylesheet';
+css.href = cdn + 'leaflet.css';
+document.head.appendChild(css);
+
+const scr = document.createElement('script');
+scr.src = cdn + 'leaflet.js';
+scr.onload = () => initApp();
+document.body.appendChild(scr);
+
 let map, marker, zoneLayer;
 
 function setupMap(lat, lon) {
   if (!map) {
     map = L.map('map').setView([lat, lon], 13);
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    L.tileLayer(H + '{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
       attribution: '© OSM | dipul'
     }).addTo(map);
     zoneLayer = L.layerGroup().addTo(map);
@@ -61,7 +72,7 @@ async function fetchWithFallback(url) {
     const res = await fetch(url);
     if (res.ok) return await res.json();
   } catch (e) {}
-  const proxy = 'https://allorigins.win' + encodeURIComponent(url);
+  const proxy = H + 'api.allorigins.win/raw?url=' + encodeURIComponent(url);
   const res2 = await fetch(proxy);
   return await res2.json();
 }
@@ -73,8 +84,8 @@ async function loadData(lat, lon) {
   statusEl.style.background = '#888';
 
   try {
-    const wUrl = `https://open-meteo.com{lat}&longitude=${lon}&hourly=temperature_2m,precipitation,wind_speed_10m,wind_speed_80m,wind_speed_120m,wind_gusts_10m&forecast_days=1`;
-    const kpUrl = 'https://noaa.gov';
+    const wUrl = H + '://open-meteo.com' + lat + '&longitude=' + lon + '&hourly=temperature_2m,precipitation,wind_speed_10m,wind_speed_80m,wind_speed_120m,wind_gusts_10m&forecast_days=1';
+    const kpUrl = H + 'services.swpc.noaa.gov/products/noaa-planetary-k-index.json';
     const [wJson, kpJson] = await Promise.all([fetch(wUrl).then(r => r.json()), fetchWithFallback(kpUrl)]);
 
     const h = new Date().getHours();
@@ -86,12 +97,12 @@ async function loadData(lat, lon) {
     const rain = wJson.hourly.precipitation[h];
     const kp = parseFloat(kpJson[kpJson.length - 1][1]) || 0;
 
-    document.getElementById('w10').textContent = `${w10} / ${w80} km/h`;
-    document.getElementById('gust').textContent = `${gust} / ${w120} km/h`;
+    document.getElementById('w10').textContent = w10 + ' / ' + w80 + ' km/h';
+    document.getElementById('gust').textContent = gust + ' / ' + w120 + ' km/h';
     const kpEl = document.getElementById('kp');
     kpEl.textContent = kp.toFixed(1);
     kpEl.className = kp >= 4 ? 'warn' : '';
-    document.getElementById('temp').textContent = `${temp}°C / ${rain}mm`;
+    document.getElementById('temp').textContent = temp + '°C / ' + rain + 'mm';
 
     if (rain > 0.1 || gust > 38 || w80 > 35 || kp >= 5) {
       statusEl.textContent = 'NICHT FLIEGEN (Kritisch)';
@@ -110,9 +121,9 @@ async function loadData(lat, lon) {
 
   try {
     const d = 0.08;
-    const bbox = `${lon - d},${lat - d},${lon + d},${lat + d},EPSG:4326`;
+    const bbox = (lon - d) + ',' + (lat - d) + ',' + (lon + d) + ',' + (lat + d) + ',EPSG:4326';
     const layers = 'dipul:flughaefen,dipul:kontrollzonen,dipul:naturschutzgebiete,dipul:krankenhaeuser,dipul:bundesfernstrassen,dipul:bahnanlagen';
-    const dipulUrl = `https://uas-betrieb.de{layers}&outputFormat=application/json&srsName=EPSG:4326&bbox=${bbox}`;
+    const dipulUrl = H + 'uas-betrieb.de/geoserver/dipul/ows?service=WFS&version=2.0.0&request=GetFeature&typeNames=' + layers + '&outputFormat=application/json&srsName=EPSG:4326&bbox=' + bbox;
     const geo = await fetchWithFallback(dipulUrl);
 
     zoneLayer.clearLayers();
@@ -120,12 +131,12 @@ async function loadData(lat, lon) {
       style: { color: '#ff1744', weight: 1.5, fillOpacity: 0.28 },
       onEachFeature: (f, layer) => {
         const name = (f.properties && (f.properties.name || f.properties.type_code)) || f.id || 'Geozone';
-        layer.bindPopup(`<b>Flugbeschränkung:</b><br>${name}`);
+        layer.bindPopup('<b>Flugbeschränkung:</b><br>' + name);
       }
     }).addTo(zoneLayer);
 
     const count = geo.features ? geo.features.length : 0;
-    document.getElementById('info').textContent = `${count} dipul-Geozonen im Umkreis geladen (antippen für Details) | Keine Rechtsberatung.`;
+    document.getElementById('info').textContent = count + ' dipul-Geozonen im Umkreis geladen (antippen für Details) | Keine Rechtsberatung.';
   } catch (e) {
     document.getElementById('info').textContent = 'Geozonen konnten nicht geladen werden.';
   }
@@ -142,8 +153,6 @@ function initApp() {
     loadData(48.5667, 13.4319);
   }
 }
-
-initApp();
 </script>
 </body>
 </html>
